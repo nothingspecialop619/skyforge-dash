@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://skyforge-dash.vercel.app/sitemap.xml
