@@ -37,6 +37,9 @@ function makeRun(save) {
     dashCdMax: 4.4 * (ship.dashCdMult || 1),
     dashCd: 0,
     dashActive: 0,
+    empCdMax: 9.5,
+    empCd: 0,
+    empRing: 0,
     shardMult: 1 + (up.value - 1) * 0.2,
     ship,
     trail,
@@ -85,7 +88,7 @@ export function PlayPage() {
   const [soundOn, setSoundOn] = useState(true);
   const [isFs, setIsFs] = useState(false);
   const [phase, setPhase] = useState('idle'); // 'idle' | 'playing' | 'paused' | 'over'
-  const [hud, setHud] = useState({ dist: 0, shards: 0, combo: 1, shields: 0, dashPct: 100, zone: ZONES[0].name, bossHp: 0, bossMax: 0, magnet: 0 });
+  const [hud, setHud] = useState({ dist: 0, shards: 0, combo: 1, shields: 0, dashPct: 100, empPct: 100, zone: ZONES[0].name, bossHp: 0, bossMax: 0, magnet: 0, fever: false });
   const [summary, setSummary] = useState(null);
 
   soundRef.current = soundOn;
@@ -132,6 +135,27 @@ export function PlayPage() {
     s.floaters.push({ x: s.player.x + 25, y: s.player.y - 26, text: 'HYPER-DASH!', color: '#7DD3FC', life: 0.7 });
   }, []);
 
+  const triggerEmp = useCallback(() => {
+    const s = stateRef.current;
+    if (!s.running || s.paused || s.empCd > 0) return;
+    s.empCd = s.empCdMax;
+    s.empRing = 0.55;
+    s.shake = 14;
+    let cleared = 0;
+    for (const o of s.obstacles) {
+      if (o.alive) { o.alive = false; cleared += 1; }
+    }
+    if (s.boss) {
+      s.boss.beams = [];
+      s.boss.hp = Math.max(0, s.boss.hp - 1);
+      s.floaters.push({ x: s.boss.x, y: s.boss.y - 45, text: 'EMP STUN -1!', color: '#C084FC', life: 1 });
+    }
+    const bonus = cleared * 6;
+    s.shards += bonus;
+    playSfx('shatter', soundRef.current);
+    s.floaters.push({ x: s.player.x + 40, y: s.player.y - 36, text: cleared > 0 ? `EMP PULSE! +${bonus}` : 'EMP PULSE!', color: '#E879F9', life: 0.95 });
+  }, []);
+
   const togglePause = useCallback(() => {
     const s = stateRef.current;
     if (!s.running) return;
@@ -171,7 +195,9 @@ export function PlayPage() {
       if (['Space', 'ArrowUp'].includes(e.code)) {
         if (phase === 'idle') startRun();
         else stateRef.current.player.thrust = true;
-      } else if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyE'].includes(e.code)) {
+      } else if (['KeyS', 'KeyQ'].includes(e.code)) {
+        triggerEmp();
+      } else if (['KeyW', 'KeyA', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyE'].includes(e.code)) {
         triggerDash();
       } else if (e.code === 'KeyF') {
         toggleFs();
@@ -185,7 +211,7 @@ export function PlayPage() {
     window.addEventListener('keydown', kd, { passive: false });
     window.addEventListener('keyup', ku);
     return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); };
-  }, [phase, startRun, triggerDash, togglePause, toggleFs]);
+  }, [phase, startRun, triggerDash, triggerEmp, togglePause, toggleFs]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -237,6 +263,8 @@ export function PlayPage() {
 
       if (s.dashActive > 0) s.dashActive = Math.max(0, s.dashActive - dt);
       if (s.dashCd > 0) s.dashCd = Math.max(0, s.dashCd - dt);
+      if (s.empCd > 0) s.empCd = Math.max(0, s.empCd - dt);
+      if (s.empRing > 0) s.empRing = Math.max(0, s.empRing - dt);
       if (s.invuln > 0) s.invuln = Math.max(0, s.invuln - dt);
       if (s.magnetTimer > 0) s.magnetTimer = Math.max(0, s.magnetTimer - dt);
       if (s.comboTimer > 0) {
@@ -394,8 +422,8 @@ export function PlayPage() {
         }
         if (d < 28) {
           sh.taken = true;
-          s.shards += 1;
-          s.comboTimer = 1.8;
+          s.shards += s.combo >= 5 ? 2 : 1;
+          s.comboTimer = 2.0;
           s.combo = Math.min(5, 1 + Math.floor(s.shards / 15));
           burst(s, sh.x, sh.y, '#7DD3FC', '#FBBF24', 5, 90);
           playSfx('shard', soundRef.current, s.combo);
@@ -437,10 +465,12 @@ export function PlayPage() {
           combo: s.combo,
           shields: s.shields,
           dashPct: Math.round((1 - s.dashCd / s.dashCdMax) * 100),
+          empPct: Math.round((1 - s.empCd / s.empCdMax) * 100),
           zone: ZONES[zi].name,
           bossHp: s.boss?.hp || 0,
           bossMax: s.boss?.maxHp || 0,
           magnet: Math.ceil(s.magnetTimer),
+          fever: s.combo >= 5,
         });
       }
     };
@@ -573,6 +603,17 @@ export function PlayPage() {
         ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = 1;
+
+      // EMP shockwave ring VFX
+      if (s.empRing > 0) {
+        ctx.save();
+        const prog = 1 - s.empRing / 0.55;
+        ctx.globalAlpha = 1 - prog;
+        ctx.strokeStyle = '#E879F9';
+        ctx.lineWidth = 8 * (1 - prog * 0.6);
+        ctx.beginPath(); ctx.arc(s.player.x, s.player.y, 40 + prog * 680, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
 
       // Plasma lance visual when Hyper-Dashing against a Boss
       if (s.dashActive > 0 && s.boss) {
@@ -726,33 +767,59 @@ export function PlayPage() {
         </div>
 
         {/* Side Controls Panel (outside canvas!) */}
-        <aside className="sf-card p-3 lg:w-44 shrink-0 flex flex-row lg:flex-col justify-between gap-2.5">
+        <aside className="sf-card p-3 lg:w-48 shrink-0 flex flex-row lg:flex-col justify-between gap-2.5">
           <div className="flex flex-row lg:flex-col gap-2 w-full">
-            <div className="hidden lg:block text-[10px] font-bold uppercase tracking-widest text-sky-300 px-1">Attack</div>
+            <div className="hidden lg:block text-[10px] font-bold uppercase tracking-widest text-sky-300 px-1">Skills</div>
             <button
               type="button"
               onMouseDown={(e) => { e.stopPropagation(); triggerDash(); }}
               onTouchStart={(e) => { e.stopPropagation(); triggerDash(); }}
               disabled={phase !== 'playing' || hud.dashPct < 100}
-              className={`rounded-xl border px-3 py-3 text-left transition flex-1 lg:flex-none ${
+              className={`rounded-xl border px-3 py-2.5 text-left transition flex-1 lg:flex-none ${
                 phase === 'playing' && hud.dashPct >= 100
                   ? 'border-skyfx bg-skyfx/25 text-white shadow-lg'
                   : 'border-line bg-deep text-slate-400'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs font-bold text-sky-300">[WASD]</span>
+                <span className="font-mono text-xs font-bold text-sky-300">[W/A/D]</span>
                 <Zap className="w-4 h-4" />
               </div>
               <div className="text-xs font-bold mt-1">{hud.dashPct >= 100 ? 'HYPER-DASH' : `${hud.dashPct}%`}</div>
               <div className="text-[9px] text-slate-300 hidden lg:block">Shatter lasers &amp; Bosses</div>
             </button>
+
+            <button
+              type="button"
+              onMouseDown={(e) => { e.stopPropagation(); triggerEmp(); }}
+              onTouchStart={(e) => { e.stopPropagation(); triggerEmp(); }}
+              disabled={phase !== 'playing' || hud.empPct < 100}
+              className={`rounded-xl border px-3 py-2.5 text-left transition flex-1 lg:flex-none ${
+                phase === 'playing' && hud.empPct >= 100
+                  ? 'border-purple-400 bg-purple-500/25 text-white shadow-lg'
+                  : 'border-line bg-deep text-slate-400'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs font-bold text-purple-300">[S / Q]</span>
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold mt-1">{hud.empPct >= 100 ? 'EMP PULSE' : `${hud.empPct}%`}</div>
+              <div className="text-[9px] text-slate-300 hidden lg:block">Clear screen &amp; stun boss</div>
+            </button>
+
+            {hud.fever && (
+              <div className="rounded-xl border border-amber-400/60 bg-amber-500/20 px-2.5 py-1.5 text-center text-[10px] font-extrabold text-amber-200 animate-pulse">
+                🔥 FEVER 2× SHARDS!
+              </div>
+            )}
           </div>
 
           <div className="hidden lg:block border-t border-line/70 pt-2.5 space-y-1 text-[10px] text-slate-400">
-            <div className="font-bold uppercase tracking-widest text-slate-300">Move</div>
+            <div className="font-bold uppercase tracking-widest text-slate-300">Controls</div>
             <div><strong className="text-white">↑ / Space</strong> Thrust Up</div>
-            <div><strong className="text-white">WASD / Shift</strong> Hyper-Dash</div>
+            <div><strong className="text-white">W/A/D</strong> Hyper-Dash</div>
+            <div><strong className="text-white">S / Q</strong> EMP Pulse</div>
             <div><strong className="text-white">F</strong> Fullscreen • <strong className="text-white">P</strong> Pause</div>
           </div>
         </aside>
