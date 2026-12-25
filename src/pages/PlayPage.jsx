@@ -94,23 +94,38 @@ export function PlayPage() {
   soundRef.current = soundOn;
 
   const enterFs = useCallback(() => {
+    setIsFs(true);
     try {
       const el = shellRef.current;
-      if (el && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      if (el && !document.fullscreenElement && el.requestFullscreen) {
+        el.requestFullscreen().catch(() => {});
+      }
     } catch {}
   }, []);
 
   const toggleFs = useCallback(() => {
-    try {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      else enterFs();
-    } catch {}
-  }, [enterFs]);
+    setIsFs((prev) => {
+      const next = !prev;
+      try {
+        if (next && shellRef.current && !document.fullscreenElement && shellRef.current.requestFullscreen) {
+          shellRef.current.requestFullscreen().catch(() => {});
+        } else if (!next && document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch {}
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    const fn = () => setIsFs(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', fn);
-    return () => document.removeEventListener('fullscreenchange', fn);
+    document.body.style.overflow = isFs ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [isFs]);
+
+  useEffect(() => {
+    const onEsc = (e) => { if (e.code === 'Escape') setIsFs(false); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
   }, []);
 
   const startRun = useCallback(() => {
