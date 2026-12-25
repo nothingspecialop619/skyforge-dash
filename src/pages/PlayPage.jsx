@@ -14,7 +14,7 @@ function makeRun(save) {
   const ship = SHIPS.find((s) => s.id === save.selectedShip) || SHIPS[0];
   const trail = TRAILS.find((t) => t.id === save.selectedTrail) || TRAILS[0];
   const up = save.upgrades || { shield: 1, magnet: 1, dash: 1, value: 1 };
-  const startShield = (ship.bonusShield || 0) + (up.shield >= 3 ? 1 : 0) + (up.shield >= 5 ? 1 : 0);
+  const startShield = 1 + (ship.bonusShield || 0) + (up.shield >= 3 ? 1 : 0) + (up.shield >= 5 ? 1 : 0);
 
   return {
     running: false,
@@ -26,7 +26,7 @@ function makeRun(save) {
     bossesBeaten: 0,
     combo: 1,
     comboTimer: 0,
-    speed: 350 + (ship.bonusSpeed || 0),
+    speed: 245 + (ship.bonusSpeed || 0) * 0.6,
     shake: 0,
     hitstop: 0,
     invuln: 0.7,
@@ -231,7 +231,7 @@ export function PlayPage() {
       if (s.invuln > 0) return;
       if (s.shields > 0) {
         s.shields -= 1;
-        s.invuln = 1.6;
+        s.invuln = 2.1;
         s.combo = 1;
         s.shake = 12;
         burst(s, s.player.x, s.player.y, '#67E8F9', '#FFFFFF', 22, 260);
@@ -256,8 +256,8 @@ export function PlayPage() {
         return;
       }
 
-      const dashBoost = s.dashActive > 0 ? 460 : 0;
-      s.speed = Math.min(680, 350 + (s.ship.bonusSpeed || 0) + s.distance * 0.14);
+      const dashBoost = s.dashActive > 0 ? 410 : 0;
+      s.speed = Math.min(540, 245 + (s.ship.bonusSpeed || 0) * 0.6 + s.distance * 0.11);
       const scroll = s.speed + dashBoost;
       s.distance += (scroll * dt) / 14;
 
