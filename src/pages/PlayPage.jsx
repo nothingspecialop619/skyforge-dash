@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, RotateCcw, Volume2, VolumeX, Pause, Zap, Trophy, Sparkles, Shield, Wrench } from 'lucide-react';
+import { Play, RotateCcw, Volume2, VolumeX, Pause, Zap, Trophy, Sparkles, Shield, Wrench, Maximize2, Minimize2 } from 'lucide-react';
 import { ZONES, SHIPS, TRAILS } from '../lib/gameData';
 import { loadSave, writeSave } from '../lib/storage';
 import { playSfx } from '../lib/sound';
@@ -75,6 +75,7 @@ function segDist(px, py, x1, y1, x2, y2) {
 
 export function PlayPage() {
   const canvasRef = useRef(null);
+  const shellRef = useRef(null);
   const saveRef = useRef(loadSave());
   const stateRef = useRef(makeRun(saveRef.current));
   const soundRef = useRef(true);
@@ -82,13 +83,35 @@ export function PlayPage() {
   const lastRef = useRef(0);
 
   const [soundOn, setSoundOn] = useState(true);
+  const [isFs, setIsFs] = useState(false);
   const [phase, setPhase] = useState('idle'); // 'idle' | 'playing' | 'paused' | 'over'
   const [hud, setHud] = useState({ dist: 0, shards: 0, combo: 1, shields: 0, dashPct: 100, zone: ZONES[0].name, bossHp: 0, bossMax: 0, magnet: 0 });
   const [summary, setSummary] = useState(null);
 
   soundRef.current = soundOn;
 
+  const enterFs = useCallback(() => {
+    try {
+      const el = shellRef.current;
+      if (el && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    } catch {}
+  }, []);
+
+  const toggleFs = useCallback(() => {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else enterFs();
+    } catch {}
+  }, [enterFs]);
+
+  useEffect(() => {
+    const fn = () => setIsFs(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', fn);
+    return () => document.removeEventListener('fullscreenchange', fn);
+  }, []);
+
   const startRun = useCallback(() => {
+    enterFs();
     saveRef.current = loadSave();
     const r = makeRun(saveRef.current);
     r.running = true;
@@ -96,7 +119,7 @@ export function PlayPage() {
     setSummary(null);
     setPhase('playing');
     playSfx('dash', soundRef.current);
-  }, []);
+  }, [enterFs]);
 
   const triggerDash = useCallback(() => {
     const s = stateRef.current;
@@ -144,24 +167,25 @@ export function PlayPage() {
 
   useEffect(() => {
     const kd = (e) => {
-      if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) {
-        e.preventDefault();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (['Space', 'ArrowUp'].includes(e.code)) {
         if (phase === 'idle') startRun();
         else stateRef.current.player.thrust = true;
-      } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
-        e.preventDefault();
+      } else if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyE'].includes(e.code)) {
         triggerDash();
+      } else if (e.code === 'KeyF') {
+        toggleFs();
       } else if (e.code === 'KeyP') {
         togglePause();
       }
     };
     const ku = (e) => {
-      if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) stateRef.current.player.thrust = false;
+      if (['Space', 'ArrowUp'].includes(e.code)) stateRef.current.player.thrust = false;
     };
     window.addEventListener('keydown', kd, { passive: false });
     window.addEventListener('keyup', ku);
     return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); };
-  }, [phase, startRun, triggerDash, togglePause]);
+  }, [phase, startRun, triggerDash, togglePause, toggleFs]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -611,102 +635,127 @@ export function PlayPage() {
   }, [finishRun]);
 
   return (
-    <div className="mx-auto max-w-6xl px-3 sm:px-4 py-4 space-y-3">
+    <div
+      ref={shellRef}
+      className={
+        isFs
+          ? 'fixed inset-0 z-50 bg-deep flex flex-col p-2 sm:p-3 gap-2 overflow-hidden'
+          : 'mx-auto max-w-[1360px] px-3 sm:px-4 py-4 space-y-3'
+      }
+    >
       {/* HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-2 sf-card px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 sf-card px-4 py-2 shrink-0">
         <div className="flex items-center gap-3">
           <div className="sf-title text-sm font-bold sf-grad">{hud.zone}</div>
-          <span className="text-[10px] text-slate-400 hidden sm:inline">Hold Space / Click to Fly • Shift / E to Hyper-Dash • P to Pause</span>
+          <span className="text-[10px] text-slate-400 hidden sm:inline">↑/Space Fly • WASD Hyper-Dash • F Fullscreen</span>
         </div>
         <div className="flex items-center gap-2 text-xs font-bold">
           <span className="rounded-lg bg-deep border border-line px-2.5 py-1 text-white">{hud.dist}m</span>
           <span className="rounded-lg bg-sky-950/70 border border-skyfx/40 px-2.5 py-1 text-sky-200">◆ {hud.shards}</span>
           {hud.combo > 1 && <span className="rounded-lg bg-amber-950/70 border border-solar/40 px-2 py-1 text-solar">{hud.combo}×</span>}
           {hud.shields > 0 && <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-950/70 border border-emerald-400/40 px-2 py-1 text-emerald-200"><Shield className="w-3 h-3" /> {hud.shields}</span>}
+          <button type="button" onClick={toggleFs} className="rounded-lg border border-line bg-deep p-1.5 text-sky-200" aria-label="Fullscreen">{isFs ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}</button>
           <button type="button" onClick={togglePause} className="rounded-lg border border-line bg-deep p-1.5 text-sky-200" aria-label="Pause"><Pause className="w-4 h-4" /></button>
           <button type="button" onClick={() => setSoundOn((v) => !v)} className="rounded-lg border border-line bg-deep p-1.5 text-sky-200" aria-label="Sound">{soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-slate-500" />}</button>
         </div>
       </div>
 
-      {/* Canvas Arena */}
-      <div
-        className="relative rounded-3xl border-2 border-skyfx/45 overflow-hidden shadow-2xl bg-deep select-none touch-none"
-        onMouseDown={() => { if (phase === 'playing') stateRef.current.player.thrust = true; }}
-        onMouseUp={() => { stateRef.current.player.thrust = false; }}
-        onMouseLeave={() => { stateRef.current.player.thrust = false; }}
-        onTouchStart={(e) => { if (phase === 'playing') { e.preventDefault(); stateRef.current.player.thrust = true; } }}
-        onTouchEnd={() => { stateRef.current.player.thrust = false; }}
-      >
-        <canvas ref={canvasRef} width={W} height={H} className="w-full h-auto block" />
+      {/* Main Arena + Side Action Panel */}
+      <div className={isFs ? 'flex-1 min-h-0 flex flex-col lg:flex-row gap-2' : 'flex flex-col lg:flex-row gap-3 items-stretch'}>
+        <div
+          className={`relative rounded-2xl border-2 border-skyfx/45 overflow-hidden shadow-2xl bg-deep select-none touch-none flex-1 min-w-0 flex items-center justify-center ${isFs ? 'min-h-0' : ''}`}
+          onMouseDown={() => { if (phase === 'playing') stateRef.current.player.thrust = true; }}
+          onMouseUp={() => { stateRef.current.player.thrust = false; }}
+          onMouseLeave={() => { stateRef.current.player.thrust = false; }}
+          onTouchStart={(e) => { if (phase === 'playing') { e.preventDefault(); stateRef.current.player.thrust = true; } }}
+          onTouchEnd={() => { stateRef.current.player.thrust = false; }}
+        >
+          <canvas ref={canvasRef} width={W} height={H} className={isFs ? 'max-w-full max-h-full w-auto h-auto object-contain block' : 'w-full h-auto block'} />
 
-        {/* Boss HP bar */}
-        {phase === 'playing' && hud.bossMax > 0 && (
-          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 w-64 max-w-[70%] space-y-1 text-center">
-            <div className="sf-title text-[10px] font-bold text-rose-300 tracking-widest">SENTINEL BOSS — PRESS DASH TO HIT!</div>
-            <div className="h-2.5 rounded-full bg-deep/90 border border-rose-400/60 overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all" style={{ width: `${(hud.bossHp / hud.bossMax) * 100}%` }} />
-            </div>
-          </div>
-        )}
-
-        {/* Hyper-Dash button */}
-        {phase === 'playing' && (
-          <button
-            type="button"
-            onMouseDown={(e) => { e.stopPropagation(); triggerDash(); }}
-            onTouchStart={(e) => { e.stopPropagation(); triggerDash(); }}
-            disabled={hud.dashPct < 100}
-            className={`absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold backdrop-blur-md transition ${
-              hud.dashPct >= 100
-                ? 'border-skyfx bg-skyfx/25 text-white shadow-lg animate-pulse'
-                : 'border-line bg-deep/70 text-slate-400'
-            }`}
-          >
-            <Zap className="w-4 h-4" /> {hud.dashPct >= 100 ? 'DASH READY' : `${hud.dashPct}%`}
-          </button>
-        )}
-
-        {phase === 'idle' && (
-          <div className="absolute inset-0 bg-deep/65 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center space-y-4">
-            <span className="rounded-full border border-skyfx/40 bg-skyfx/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-widest text-sky-200">
-              4 Sky Zones • Sentinel Bosses • Hyper-Dash
-            </span>
-            <h1 className="sf-title text-3xl sm:text-5xl font-extrabold sf-grad">Skyforge Dash</h1>
-            <p className="max-w-md text-xs sm:text-sm text-slate-200">
-              Hold <strong>Space / Click / Touch</strong> to climb. Press <strong>Shift / DASH</strong> to shatter lasers & damage Boss Drones!
-            </p>
-            <div className="flex flex-wrap justify-center gap-3">
-              <button type="button" onClick={startRun} className="sf-btn px-9 py-3.5 text-base"><Play className="w-5 h-5 fill-current" /> Launch Flight</button>
-              <Link to="/hangar" className="sf-ghost px-5 py-3.5 text-sm"><Wrench className="w-4 h-4" /> Hangar Upgrades</Link>
-            </div>
-          </div>
-        )}
-
-        {phase === 'paused' && (
-          <div className="absolute inset-0 bg-deep/75 backdrop-blur-sm flex flex-col items-center justify-center gap-4">
-            <div className="sf-title text-3xl font-bold sf-grad">Paused</div>
-            <button type="button" onClick={togglePause} className="sf-btn px-8 py-3 text-sm">Resume Flight</button>
-          </div>
-        )}
-
-        {phase === 'over' && summary && (
-          <div className="absolute inset-0 bg-deep/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="sf-card max-w-md w-full p-6 text-center space-y-4 border-skyfx/45">
-              <Trophy className={`w-11 h-11 mx-auto ${summary.isBest ? 'text-solar' : 'text-slate-400'}`} />
-              <div>
-                <h2 className="sf-title text-2xl font-bold sf-grad">{summary.isBest ? 'New Distance Record!' : 'Run Complete'}</h2>
-                <p className="text-xs text-slate-300 mt-1">{summary.dist}m flown • {summary.bosses} Bosses shattered • Best: {summary.best}m</p>
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-skyfx/40 bg-skyfx/10 px-4 py-1.5 text-xs font-bold text-sky-200">
-                <Sparkles className="w-4 h-4 text-solar" /> +{summary.earned} Sky Shards Earned ({summary.totalShards} total)
-              </div>
-              <div className="flex flex-wrap justify-center gap-2">
-                <button type="button" onClick={startRun} className="sf-btn px-6 py-2.5 text-xs"><RotateCcw className="w-4 h-4" /> Fly Again</button>
-                <Link to="/hangar" className="sf-ghost px-4 py-2.5 text-xs"><Wrench className="w-4 h-4" /> Upgrade Ship</Link>
+          {/* Boss HP bar */}
+          {phase === 'playing' && hud.bossMax > 0 && (
+            <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 w-64 max-w-[70%] space-y-1 text-center">
+              <div className="sf-title text-[10px] font-bold text-rose-300 tracking-widest">SENTINEL BOSS — PRESS DASH TO HIT!</div>
+              <div className="h-2.5 rounded-full bg-deep/90 border border-rose-400/60 overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all" style={{ width: `${(hud.bossHp / hud.bossMax) * 100}%` }} />
               </div>
             </div>
+          )}
+
+          {phase === 'idle' && (
+            <div className="absolute inset-0 bg-deep/65 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center space-y-4">
+              <span className="rounded-full border border-skyfx/40 bg-skyfx/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-widest text-sky-200">
+                Fullscreen • 4 Sky Zones • Sentinel Bosses
+              </span>
+              <h1 className="sf-title text-3xl sm:text-5xl font-extrabold sf-grad">Skyforge Dash</h1>
+              <p className="max-w-md text-xs sm:text-sm text-slate-200">
+                Hold <strong>↑ / Space / Click</strong> to climb. Press <strong>W / A / S / D</strong> to trigger Hyper-Dash!
+              </p>
+              <div className="flex flex-wrap justify-center gap-3">
+                <button type="button" onClick={startRun} className="sf-btn px-9 py-3.5 text-base"><Play className="w-5 h-5 fill-current" /> Play Fullscreen</button>
+                <Link to="/hangar" className="sf-ghost px-5 py-3.5 text-sm"><Wrench className="w-4 h-4" /> Hangar Upgrades</Link>
+              </div>
+            </div>
+          )}
+
+          {phase === 'paused' && (
+            <div className="absolute inset-0 bg-deep/75 backdrop-blur-sm flex flex-col items-center justify-center gap-4">
+              <div className="sf-title text-3xl font-bold sf-grad">Paused</div>
+              <button type="button" onClick={togglePause} className="sf-btn px-8 py-3 text-sm">Resume Flight</button>
+            </div>
+          )}
+
+          {phase === 'over' && summary && (
+            <div className="absolute inset-0 bg-deep/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="sf-card max-w-md w-full p-6 text-center space-y-4 border-skyfx/45">
+                <Trophy className={`w-11 h-11 mx-auto ${summary.isBest ? 'text-solar' : 'text-slate-400'}`} />
+                <div>
+                  <h2 className="sf-title text-2xl font-bold sf-grad">{summary.isBest ? 'New Distance Record!' : 'Run Complete'}</h2>
+                  <p className="text-xs text-slate-300 mt-1">{summary.dist}m flown • {summary.bosses} Bosses shattered • Best: {summary.best}m</p>
+                </div>
+                <div className="inline-flex items-center gap-2 rounded-full border border-skyfx/40 bg-skyfx/10 px-4 py-1.5 text-xs font-bold text-sky-200">
+                  <Sparkles className="w-4 h-4 text-solar" /> +{summary.earned} Sky Shards Earned ({summary.totalShards} total)
+                </div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button type="button" onClick={startRun} className="sf-btn px-6 py-2.5 text-xs"><RotateCcw className="w-4 h-4" /> Fly Again</button>
+                  <Link to="/hangar" className="sf-ghost px-4 py-2.5 text-xs"><Wrench className="w-4 h-4" /> Upgrade Ship</Link>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Side Controls Panel (outside canvas!) */}
+        <aside className="sf-card p-3 lg:w-44 shrink-0 flex flex-row lg:flex-col justify-between gap-2.5">
+          <div className="flex flex-row lg:flex-col gap-2 w-full">
+            <div className="hidden lg:block text-[10px] font-bold uppercase tracking-widest text-sky-300 px-1">Attack</div>
+            <button
+              type="button"
+              onMouseDown={(e) => { e.stopPropagation(); triggerDash(); }}
+              onTouchStart={(e) => { e.stopPropagation(); triggerDash(); }}
+              disabled={phase !== 'playing' || hud.dashPct < 100}
+              className={`rounded-xl border px-3 py-3 text-left transition flex-1 lg:flex-none ${
+                phase === 'playing' && hud.dashPct >= 100
+                  ? 'border-skyfx bg-skyfx/25 text-white shadow-lg'
+                  : 'border-line bg-deep text-slate-400'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs font-bold text-sky-300">[WASD]</span>
+                <Zap className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold mt-1">{hud.dashPct >= 100 ? 'HYPER-DASH' : `${hud.dashPct}%`}</div>
+              <div className="text-[9px] text-slate-300 hidden lg:block">Shatter lasers &amp; Bosses</div>
+            </button>
           </div>
-        )}
+
+          <div className="hidden lg:block border-t border-line/70 pt-2.5 space-y-1 text-[10px] text-slate-400">
+            <div className="font-bold uppercase tracking-widest text-slate-300">Move</div>
+            <div><strong className="text-white">↑ / Space</strong> Thrust Up</div>
+            <div><strong className="text-white">WASD / Shift</strong> Hyper-Dash</div>
+            <div><strong className="text-white">F</strong> Fullscreen • <strong className="text-white">P</strong> Pause</div>
+          </div>
+        </aside>
       </div>
     </div>
   );
